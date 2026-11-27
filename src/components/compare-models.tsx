@@ -3,8 +3,8 @@ import { useMemo, useState } from "react";
 import { MAX_COMPARED_MODELS } from "../hooks/use-comparison";
 import { updatedText, useNow, useRankingsData, type RankingsData } from "../hooks/use-rankings";
 import { comparisonCardSvg, modelTileSvg, type ComparisonShape } from "../lib/cards";
-import { compareMetric } from "../lib/compare";
-import { configurationLabel, familyName } from "../lib/families";
+import { compareMetric, countComparisonWins } from "../lib/compare";
+import { configurationLabel, distinctModelRankings, familyName } from "../lib/families";
 import { modelUrl } from "../lib/format";
 import { logoSvg, providerIcon, svgImage } from "../lib/images";
 import { METRIC_ORDER, METRICS } from "../lib/metrics";
@@ -32,39 +32,55 @@ export function CompareModels() {
   const data = useRankingsData();
   const now = useNow();
   const [search, setSearch] = useState("");
+  const appearance = environment.appearance;
   const models = useMemo(() => {
     const byId = new Map((data.snapshot?.models ?? []).map((model) => [model.id, model]));
     return [...data.comparison.ids].flatMap((id) => byId.get(id) ?? []);
   }, [data.snapshot, data.comparison.ids]);
   const choices = useMemo(() => pickerOrder(data.snapshot?.models ?? []), [data.snapshot]);
+  const topThreeIds = useMemo(
+    () =>
+      distinctModelRankings(data.snapshot?.models ?? [])
+        .slice(0, 3)
+        .map((model) => model.id),
+    [data.snapshot],
+  );
   const matches = useMemo(() => (search.trim() ? filterRankings(choices, search).slice(0, 12) : []), [choices, search]);
   const layout = comparisonLayout(models.length);
   const cards = useMemo(() => {
     const verdicts = METRIC_ORDER.map((metric) => compareMetric(models, metric));
+    const wins = countComparisonWins(models);
+    const comparable = models.length >= 2;
     return models.map((model, index) => ({
       model,
       image: svgImage(
         comparisonCardSvg(
           {
             name: familyName(model.name),
+            creator: model.creator,
             configuration: [model.creator, configurationLabel(model.name)].filter(Boolean).join(" · "),
             logo: logoSvg(model.creator),
+            wins: wins[index],
+            comparable,
             values: METRIC_ORDER.map((metric, row) => ({
               label: METRICS[metric].label,
               value: METRICS[metric].formatBare(verdicts[row][index].value),
               verdict: verdicts[row][index].verdict,
+              ratio: verdicts[row][index].ratio,
             })),
           },
-          environment.appearance,
+          appearance,
           layout.shape,
         ),
       ),
     }));
-  }, [models, layout.shape]);
+  }, [models, layout.shape, appearance]);
+
   if (data.needsApiKey) return <Setup />;
   const searching = search.trim().length > 0;
   const full = models.length >= MAX_COMPARED_MODELS;
   const unavailable = data.snapshot ? undefined : unavailableState(data);
+
   return (
     <Grid
       navigationTitle="Compare Models"
@@ -120,21 +136,26 @@ export function CompareModels() {
       }
     >
       <Grid.EmptyView
-        title={unavailable?.title ?? (searching ? "No Matching Models" : "No Models to Compare")}
+        title={unavailable?.title ?? (searching ? "No Matching Models" : "Compare AI Models Side by Side")}
         description={
           unavailable?.description ??
           (searching
             ? "Try another model or provider name."
-            : `Type a model name, or use Add or Remove at the top right. Compare up to ${MAX_COMPARED_MODELS}.`)
+            : `Press ↵ to load the Top 3 frontier models, type a name to search, or pick up to ${MAX_COMPARED_MODELS} models.`)
         }
-        icon={unavailable?.icon ?? (searching ? Icon.MagnifyingGlass : Icon.BarChart)}
-        actions={unavailable?.actions ?? <ComparisonActions data={data} />}
+        icon={
+          unavailable?.icon ??
+          (searching
+            ? { source: Icon.MagnifyingGlass, tintColor: Color.SecondaryText }
+            : { source: Icon.BarChart, tintColor: Color.Blue })
+        }
+        actions={unavailable?.actions ?? <ComparisonActions data={data} topThreeIds={topThreeIds} />}
       />
       {data.snapshot && searching ? (
         <Grid.Section
           title={full ? "Comparison Is Full" : "Add to Comparison"}
           subtitle={`${models.length} of ${MAX_COMPARED_MODELS} selected`}
-          columns={6}
+          columns={5}
           aspectRatio="1"
         >
           {matches.map((model) => {
@@ -148,11 +169,14 @@ export function CompareModels() {
                     modelTileSvg(
                       {
                         name: familyName(model.name),
-                        detail: added ? "Added" : configurationLabel(model.name) || model.creator,
+                        creator: model.creator,
+                        detail: added ? "Added to comparison" : configurationLabel(model.name) || model.creator,
+                        score:
+                          model.intelligence !== null ? METRICS.intelligence.format(model.intelligence) : undefined,
                         logo: logoSvg(model.creator),
                         added,
                       },
-                      environment.appearance,
+                      appearance,
                     ),
                   ),
                   tooltip: model.name,
@@ -177,7 +201,7 @@ export function CompareModels() {
       {data.snapshot && !searching && models.length ? (
         <Grid.Section
           title={models.length === 1 ? "Add One More Model to Compare" : `Comparing ${models.length} Models`}
-          subtitle={`Green is better, red is worse · ${updatedText(data, now)}`}
+          subtitle={`Green dot = best · Red dot = worst · ${updatedText(data, now)}`}
           columns={layout.columns}
           aspectRatio={layout.aspectRatio}
         >
@@ -186,7 +210,7 @@ export function CompareModels() {
               key={model.id}
               id={model.id}
               content={{ value: image, tooltip: `${model.name} · ${model.creator}` }}
-              actions={<ComparisonActions data={data} model={model} />}
+              actions={<ComparisonActions data={data} model={model} topThreeIds={topThreeIds} />}
             />
           ))}
         </Grid.Section>
@@ -195,8 +219,9 @@ export function CompareModels() {
   );
 }
 
-function ComparisonActions({ data, model }: { data: RankingsData; model?: Model }) {
+function ComparisonActions({ data, model, topThreeIds }: { data: RankingsData; model?: Model; topThreeIds: string[] }) {
   const full = data.comparison.ids.size >= MAX_COMPARED_MODELS;
+  const empty = data.comparison.ids.size === 0;
   return (
     <ActionPanel title={model?.name}>
       {model ? (
@@ -215,7 +240,22 @@ function ComparisonActions({ data, model }: { data: RankingsData; model?: Model 
         </ActionPanel.Section>
       ) : null}
       <ActionPanel.Section>
+        {empty && topThreeIds.length >= 2 ? (
+          <Action
+            title="Compare Top 3 Frontier Models"
+            icon={{ source: Icon.Stars, tintColor: Color.Yellow }}
+            onAction={() => data.comparison.setModels(topThreeIds)}
+          />
+        ) : null}
         {full ? null : <Action.Push title="Add Models" icon={ADD_ICON} target={<ModelPicker />} />}
+        {!empty && topThreeIds.length >= 2 ? (
+          <Action
+            title="Load Top 3 Frontier Models"
+            icon={Icon.Stars}
+            shortcut={{ modifiers: ["cmd", "shift"], key: "t" }}
+            onAction={() => data.comparison.setModels(topThreeIds)}
+          />
+        ) : null}
         {data.comparison.ids.size ? (
           <Action title="Clear Comparison" icon={Icon.XMarkCircle} onAction={() => data.comparison.clear()} />
         ) : null}
@@ -249,20 +289,41 @@ function ModelPicker() {
       >
         {rows.map((model) => {
           const added = data.comparison.ids.has(model.id);
+          const config = configurationLabel(model.name);
+          const accessories: List.Item.Accessory[] = [];
+          if (added) {
+            accessories.push({ icon: { source: Icon.CheckCircle, tintColor: Color.Green }, tooltip: "Selected" });
+          }
+          if (model.intelligence !== null) {
+            accessories.push({
+              tag: { value: METRICS.intelligence.format(model.intelligence), color: Color.Blue },
+              tooltip: METRICS.intelligence.title,
+            });
+          }
+          if (model.rank) {
+            accessories.push({
+              tag: {
+                value: `#${model.rank}`,
+                color:
+                  model.rank === 1
+                    ? Color.Yellow
+                    : model.rank === 2
+                      ? Color.PrimaryText
+                      : model.rank === 3
+                        ? Color.Orange
+                        : Color.SecondaryText,
+              },
+              tooltip: `Rank #${model.rank}`,
+            });
+          }
           return (
             <List.Item
               key={model.id}
               id={model.id}
               icon={{ value: providerIcon(model.creator), tooltip: model.creator }}
-              title={{
-                value: `${model.rank ? `${model.rank}. ` : ""}${familyName(model.name)}`,
-                tooltip: model.name,
-              }}
-              subtitle={configurationLabel(model.name)}
-              accessories={[
-                ...(added ? [{ icon: { source: Icon.CheckCircle, tintColor: Color.Green }, tooltip: "Added" }] : []),
-                { text: METRICS.intelligence.format(model.intelligence) },
-              ]}
+              title={{ value: familyName(model.name), tooltip: model.name }}
+              subtitle={config || model.creator}
+              accessories={accessories}
               actions={
                 <ActionPanel>
                   <Action

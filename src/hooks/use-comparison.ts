@@ -44,5 +44,12 @@ export function useComparison() {
         await saveFailed();
       }
     },
+    setModels: async (modelIds: string[]) => {
+      try {
+        await store.replace(modelIds, MAX_COMPARED_MODELS);
+      } catch {
+        await saveFailed();
+      }
+    },
   };
 }

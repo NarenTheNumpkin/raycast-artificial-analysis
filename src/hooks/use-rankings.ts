@@ -21,18 +21,19 @@ export type RankingsData = ReturnType<typeof useRankingsData>;
 
 export function useBrowseControls(
   snapshot: LeaderboardSnapshot | undefined,
-  initial: { providerId?: string; favoritesOnly?: boolean } = {},
+  initial: { providerId?: string; favoritesOnly?: boolean; distinctOnly?: boolean } = {},
 ) {
   const [providerId, setProviderId] = useState(initial.providerId ?? ALL_PROVIDERS);
   const [favoritesOnly, setFavoritesOnly] = useState(initial.favoritesOnly ?? false);
+  const [distinctOnly, setDistinctOnly] = useState(initial.distinctOnly ?? false);
   const creators = useMemo(() => providers(snapshot?.models ?? []), [snapshot]);
-  return { providerId, setProviderId, favoritesOnly, setFavoritesOnly, creators };
+  return { providerId, setProviderId, favoritesOnly, setFavoritesOnly, distinctOnly, setDistinctOnly, creators };
 }
 
 export type BrowseControls = ReturnType<typeof useBrowseControls>;
 
 export function hasActiveFilters(controls: BrowseControls): boolean {
-  return controls.providerId !== ALL_PROVIDERS || controls.favoritesOnly;
+  return controls.providerId !== ALL_PROVIDERS || controls.favoritesOnly || controls.distinctOnly;
 }
 
 export function useNow() {

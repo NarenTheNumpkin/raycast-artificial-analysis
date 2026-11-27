@@ -2,9 +2,10 @@ import { environment, Color, type Image } from "@raycast/api";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { CARD_MAX_AGE_MS, pruneStaleFiles } from "./card-files";
 import { monogramSvg } from "./cards";
-import { providerAsset } from "./providers";
+import { providerAsset, providerBrandColor } from "./providers";
 
 let pruned = false;
 
@@ -35,6 +36,11 @@ export function svgImage(svg: string): string {
   return filename;
 }
 
+/** Writes an SVG card to disk and returns a safely encoded file:// URL sized for Raycast Detail Markdown. */
+export function svgMarkdownUrl(svg: string, width: number): string {
+  return `${pathToFileURL(svgImage(svg)).href}?raycast-width=${width}`;
+}
+
 export function logoSvg(creator: string): string {
   const asset = providerAsset(creator);
   return asset
@@ -44,14 +50,18 @@ export function logoSvg(creator: string): string {
 
 const providerIcons = new Map<string, Image.ImageLike>();
 
-/** The provider's bundled logo, or a generated monogram; memoized because every list row asks for one. */
+/** The provider's bundled logo in its brand color, or a generated monogram; memoized because every list row asks for one. */
 export function providerIcon(creator: string): Image.ImageLike {
   const key = `${environment.appearance}:${creator}`;
   let icon = providerIcons.get(key);
   if (!icon) {
     const asset = providerAsset(creator);
+    const brand = providerBrandColor(creator);
     icon = asset
-      ? { source: asset, tintColor: Color.PrimaryText }
+      ? {
+          source: asset,
+          tintColor: brand ? { light: brand.light, dark: brand.dark, adjustContrast: false } : Color.PrimaryText,
+        }
       : svgImage(monogramSvg(creator, environment.appearance));
     providerIcons.set(key, icon);
   }

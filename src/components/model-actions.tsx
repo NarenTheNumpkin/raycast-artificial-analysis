@@ -117,15 +117,22 @@ function FilterSection({ controls }: { controls: BrowseControls }) {
           onAction={() => {
             controls.setProviderId(ALL_PROVIDERS);
             controls.setFavoritesOnly(false);
+            controls.setDistinctOnly(false);
           }}
         />
       ) : null}
+      <Action
+        title={controls.distinctOnly ? "Show All Configurations" : "Show Distinct Models Only"}
+        icon={controls.distinctOnly ? Icon.Layers : Icon.Filter}
+        shortcut={{ modifiers: ["cmd", "shift"], key: "g" }}
+        onAction={() => controls.setDistinctOnly(!controls.distinctOnly)}
+      />
       <Action
         title={controls.favoritesOnly ? "Show All Models" : "Show Favorites Only"}
         icon={controls.favoritesOnly ? Icon.StarDisabled : Icon.Star}
         onAction={() => controls.setFavoritesOnly(!controls.favoritesOnly)}
       />
-      <ActionPanel.Submenu title="Filter by Provider" icon={Icon.Filter}>
+      <ActionPanel.Submenu title="Filter by Provider" icon={Icon.Globe}>
         <Action
           title="All Providers"
           icon={controls.providerId === ALL_PROVIDERS ? Icon.Checkmark : Icon.Circle}

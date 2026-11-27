@@ -1,39 +1,29 @@
-import { Action, ActionPanel, Color, environment, Grid, Icon } from "@raycast/api";
-import { useMemo, useState, type JSX } from "react";
-import { MAX_COMPARED_MODELS } from "../hooks/use-comparison";
+import { Action, ActionPanel, environment, Grid, Icon, useNavigation } from "@raycast/api";
+import { useMemo, useState } from "react";
 import { updatedText, useBrowseControls, useNow, useRankingsData } from "../hooks/use-rankings";
-import { browseCardSvg, leaderboardTileSvg, modelCardSvg, type TileIcon } from "../lib/cards";
+import { browseCardSvg, modelCardSvg } from "../lib/cards";
 import { distinctModelRankings } from "../lib/families";
 import { ALL_PROVIDERS, browseEntries } from "../lib/filters";
 import { logoSvg, providerIcon, svgImage } from "../lib/images";
 import { METRICS } from "../lib/metrics";
-import { rankModels } from "../lib/models";
 import { CompareModels } from "./compare-models";
-import { LeaderboardList, LEADERBOARDS } from "./leaderboards";
 import { unavailableState, type EmptyState } from "./load-states";
 import { GeneralActions, ModelActions } from "./model-actions";
 import { RankingsList } from "./rankings-list";
 import { Setup } from "./setup";
 
-interface Tile {
-  id: string;
-  icon: TileIcon;
-  label: string;
-  detail: string;
-  tooltip: string;
-  title: string;
-  target: JSX.Element;
-}
-
 export function Dashboard() {
   const data = useRankingsData();
+  const { push } = useNavigation();
   const now = useNow();
   const [search, setSearch] = useState("");
   const controls = useBrowseControls(data.snapshot);
   const { providerId } = controls;
+  const appearance = environment.appearance;
   const provider = controls.creators.find((creator) => creator.id === providerId);
   // Rank across every provider first, so filtered cards keep their global ranks.
   const families = useMemo(() => distinctModelRankings(data.snapshot?.models ?? []), [data.snapshot]);
+  const leaderValue = families[0]?.value ?? 100;
   const top = useMemo(
     () => browseEntries(families, search, { providerId, favoritesOnly: false }, data.favorites.ids).slice(0, 5),
     [families, search, providerId, data.favorites.ids],
@@ -48,51 +38,24 @@ export function Dashboard() {
       top.map((model) => ({
         model,
         image: svgImage(
-          modelCardSvg(model, environment.appearance, logoSvg(model.creator), {
+          modelCardSvg(model, appearance, logoSvg(model.creator), {
             value: METRICS.intelligence.format(model.value),
-            label: METRICS.intelligence.title,
+            leaderValue,
+            favorite: data.favorites.ids.has(model.id),
           }),
         ),
       })),
-    [top],
+    [top, appearance, leaderValue, data.favorites.ids],
   );
-  const comparing = data.comparison.ids.size;
-  const tiles = useMemo((): Tile[] => {
-    const leaderboards = LEADERBOARDS.map((board): Tile => {
-      const base = {
-        id: `leaderboard-${board.tile}`,
-        icon: board.tile,
-        label: board.caption,
-        title: board.title,
-        target: <LeaderboardList board={board} providerId={provider?.id} />,
-      };
-      if (board.favoritesOnly) {
-        const saved = models.filter((model) => data.favorites.ids.has(model.id)).length;
-        return { ...base, detail: saved ? `${saved} saved` : "None yet", tooltip: board.title };
-      }
-      const leader = rankModels(models, board.metric)[0];
-      const value = leader ? METRICS[board.metric].format(leader.value) : undefined;
-      return {
-        ...base,
-        detail: value ? `Best ${value}` : "No data yet",
-        tooltip: leader ? `${board.title}\nLeader: ${leader.name} (${value})` : board.title,
-      };
-    });
-    return [
-      ...leaderboards,
-      {
-        id: "compare-models",
-        icon: "compare",
-        label: "Compare",
-        detail: comparing ? `${comparing} selected` : `Pick up to ${MAX_COMPARED_MODELS}`,
-        tooltip: "Compare models side by side",
-        title: "Compare Models",
-        target: <CompareModels />,
-      },
-    ];
-  }, [models, data.favorites.ids, comparing, provider?.id]);
+  const compareTopThree = async () => {
+    const topIds = top.slice(0, 3).map((model) => model.id);
+    if (topIds.length >= 2) {
+      await data.comparison.setModels(topIds);
+      push(<CompareModels />);
+    }
+  };
+
   if (data.needsApiKey) return <Setup />;
-  const searching = search.trim().length > 0;
   const emptyState: EmptyState = data.snapshot
     ? {
         title: "No Matching Models",
@@ -101,6 +64,7 @@ export function Dashboard() {
         actions: <ModelActions data={data} />,
       }
     : unavailableState(data);
+
   return (
     <Grid
       columns={3}
@@ -136,8 +100,8 @@ export function Dashboard() {
       />
       {data.snapshot && cards.length ? (
         <Grid.Section
-          title={provider ? `Top ${provider.name} Models` : "Top Models"}
-          subtitle={`${METRICS.intelligence.title} · ${updatedText(data, now)}`}
+          title={provider ? `Top ${provider.name} Models` : "Top Frontier Models"}
+          subtitle={`${METRICS.intelligence.title} v${data.snapshot.indexVersion} · ${updatedText(data, now)}`}
         >
           {cards.map(({ model, image }) => (
             <Grid.Item
@@ -145,21 +109,19 @@ export function Dashboard() {
               id={model.id}
               content={{
                 value: image,
-                tooltip: `#${model.rank} ${model.name}\n${model.creator} · ${METRICS.intelligence.title} ${model.value}`,
+                tooltip: `#${model.rank} ${model.name}\n${model.creator} · ${METRICS.intelligence.title} ${METRICS.intelligence.format(model.value)}`,
               }}
-              title={model.creator}
-              accessory={
-                data.favorites.ids.has(model.id)
-                  ? { icon: { source: Icon.Star, tintColor: Color.Yellow }, tooltip: "Favorite" }
-                  : undefined
-              }
               actions={<ModelActions data={data} model={model} />}
             />
           ))}
           <Grid.Item
             id="browse-all"
-            content={svgImage(browseCardSvg(models.length, environment.appearance))}
-            title={provider ? `All ${provider.name} Models` : "All Evaluated Models"}
+            content={{
+              value: svgImage(browseCardSvg(models.length, appearance, data.snapshot.indexVersion)),
+              tooltip: provider
+                ? `Browse all ${models.length} ${provider.name} models`
+                : `Browse all ${models.length} evaluated models`,
+            }}
             actions={
               <ActionPanel>
                 <Action.Push
@@ -167,32 +129,18 @@ export function Dashboard() {
                   icon={Icon.List}
                   target={<RankingsList initialProviderId={provider?.id} />}
                 />
+                {top.length >= 2 ? (
+                  <Action
+                    title="Compare Top 3 Models"
+                    icon={Icon.BarChart}
+                    shortcut={{ modifiers: ["cmd", "shift"], key: "v" }}
+                    onAction={compareTopThree}
+                  />
+                ) : null}
                 <GeneralActions data={data} />
               </ActionPanel>
             }
           />
-        </Grid.Section>
-      ) : null}
-      {data.snapshot && !searching ? (
-        <Grid.Section title="More Leaderboards" columns={8} aspectRatio="1">
-          {tiles.map((tile) => (
-            <Grid.Item
-              key={tile.id}
-              id={tile.id}
-              content={{
-                value: svgImage(leaderboardTileSvg(tile.icon, environment.appearance)),
-                tooltip: tile.tooltip,
-              }}
-              title={tile.label}
-              subtitle={tile.detail}
-              actions={
-                <ActionPanel title={tile.title}>
-                  <Action.Push title={`Open ${tile.title}`} icon={Icon.List} target={tile.target} />
-                  <GeneralActions data={data} />
-                </ActionPanel>
-              }
-            />
-          ))}
         </Grid.Section>
       ) : null}
     </Grid>

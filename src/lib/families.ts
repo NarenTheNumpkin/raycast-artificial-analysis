@@ -1,3 +1,4 @@
+import type { MetricKey } from "./metrics";
 import { rankModels, type Model, type RankedModel } from "./models";
 
 function configurationQualifier(value: string): boolean {
@@ -40,13 +41,13 @@ export function familyKey(model: Model): string {
   return `${model.creatorId}:${familyName(model.name).toLocaleLowerCase("en").replace(/\s+/g, " ")}`;
 }
 
-export function distinctModelRankings(models: Model[]): RankedModel[] {
+export function distinctModelRankings(models: Model[], metric: MetricKey = "intelligence"): RankedModel[] {
   const seen = new Set<string>();
-  const best = rankModels(models).filter((model) => {
+  const best = rankModels(models, metric).filter((model) => {
     const key = familyKey(model);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
-  return rankModels(best).map((model) => ({ ...model, rankScope: "families" }));
+  return rankModels(best, metric).map((model) => ({ ...model, rankScope: "families" }));
 }

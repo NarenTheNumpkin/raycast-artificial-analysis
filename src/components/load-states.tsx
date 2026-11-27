@@ -1,4 +1,4 @@
-import { Action, ActionPanel, Icon, Keyboard, openExtensionPreferences, type Image } from "@raycast/api";
+import { Action, ActionPanel, Color, Icon, Keyboard, openExtensionPreferences, type Image } from "@raycast/api";
 import type { JSX } from "react";
 import { describeLoadError } from "../hooks/use-leaderboard";
 import type { RankingsData } from "../hooks/use-rankings";
@@ -18,8 +18,8 @@ export function unavailableState(data: RankingsData): EmptyState {
   if (!data.error) {
     return {
       title: "Loading Rankings…",
-      description: "Fetching the latest data from Artificial Analysis.",
-      icon: Icon.Hourglass,
+      description: "Fetching the latest rankings from Artificial Analysis.",
+      icon: { source: Icon.Hourglass, tintColor: Color.Blue },
       actions,
     };
   }
@@ -27,14 +27,34 @@ export function unavailableState(data: RankingsData): EmptyState {
   switch (data.error.kind) {
     case "authentication":
     case "forbidden":
-      return { title: "Check Your API Key", description, icon: Icon.Key, actions: <ApiKeyActions data={data} /> };
+      return {
+        title: "Check Your API Key",
+        description,
+        icon: { source: Icon.Key, tintColor: Color.Yellow },
+        actions: <ApiKeyActions data={data} />,
+      };
     case "rate-limit":
-      return { title: "Request Limit Reached", description, icon: Icon.Clock, actions };
+      return {
+        title: "Request Limit Reached",
+        description,
+        icon: { source: Icon.Clock, tintColor: Color.Orange },
+        actions,
+      };
     case "network":
     case "timeout":
-      return { title: "Can’t Reach Artificial Analysis", description, icon: Icon.WifiDisabled, actions };
+      return {
+        title: "Can’t Reach Artificial Analysis",
+        description,
+        icon: { source: Icon.WifiDisabled, tintColor: Color.Red },
+        actions,
+      };
     default:
-      return { title: "Couldn’t Load Rankings", description, icon: Icon.Warning, actions };
+      return {
+        title: "Couldn’t Load Rankings",
+        description,
+        icon: { source: Icon.Warning, tintColor: Color.Orange },
+        actions,
+      };
   }
 }
 

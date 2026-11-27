@@ -64,6 +64,11 @@ export class FavoritesStore {
     return this.update((ids) => (ids.size ? new Set<string>() : undefined));
   }
 
+  /** Replaces the stored IDs in a single atomic write, honoring the optional limit. */
+  replace(nextIds: string[], limit = Infinity): Promise<boolean> {
+    return this.update(() => new Set(nextIds.slice(0, limit)));
+  }
+
   /** Applies changes one at a time to the latest set; `change` returns undefined to leave it as is. */
   private update(change: (ids: ReadonlySet<string>) => Set<string> | undefined): Promise<boolean> {
     const operation = this.queue.then(async () => {
